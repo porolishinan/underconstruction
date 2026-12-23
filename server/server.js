@@ -271,6 +271,14 @@ io.on("connection", (socket) => {
                 continue;
             }
 
+            if (room.hostId === socket.id) {
+                room.hostId = room.players[0].id;
+
+                socket.to(roomCode).emit("host-changed", room.hostId);
+
+                console.log("New host:", room.hostId);
+            }
+
             socket.to(roomCode).emit("player-left", room.players);
 
             console.log("Player removed from room:", roomCode);

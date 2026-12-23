@@ -122,6 +122,10 @@ function App() {
 
             console.log("Race started at:", data.startTime);
         }
+        function onHostChanged(newHostId) {
+            setHostId(newHostId);
+            console.log("New host:", newHostId);
+        }
 
         socket.on("connect", onConnect);
         socket.on("disconnect", onDisconnect);
@@ -130,6 +134,7 @@ function App() {
         socket.on("player-joined", onPlayerJoined);
         socket.on("player-left", onPlayerLeft);
         socket.on("player-list-updated", onPlayerListUpdated);
+        socket.on("host-changed", onHostChanged);
         socket.connect();
         return () => {
             socket.off("connect", onConnect);
@@ -139,6 +144,7 @@ function App() {
             socket.off("player-joined", onPlayerJoined);
             socket.off("player-left", onPlayerLeft);
             socket.off("player-list-updated", onPlayerListUpdated);
+            socket.off("host-changed", onHostChanged);
             socket.disconnect();
         };
 
