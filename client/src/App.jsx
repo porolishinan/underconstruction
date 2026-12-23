@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef} from "react";
 import { socket } from "./socket";
 
 
@@ -11,6 +11,10 @@ function App() {
     const [countdown, setCountdown] = useState(null);
     const [isRacing, setIsRacing] = useState(false);
     const [hostId, setHostId] = useState("");
+    const [passage, setPassage] = useState("");
+    const [typedText, setTypedText] = useState("");
+
+    const typingInputRef = useRef(null);
 
    function createRoom() {
       const name = username.trim();
@@ -119,6 +123,7 @@ function App() {
         function onRaceStarted(data) {
             setCountdown(null);
             setIsRacing(true);
+            setPassage(data.passage);
 
             console.log("Race started at:", data.startTime);
         }
@@ -149,6 +154,12 @@ function App() {
         };
 
     }, []);
+
+    useEffect(() => {
+        if (isRacing && passage) {
+            typingInputRef.current?.focus();
+        }
+    }, [isRacing, passage]);
 
     return (
         <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
@@ -213,6 +224,48 @@ function App() {
                     Get ready to type!
                 </p>
             </div>
+        )}
+        {isRacing && passage && (
+            <div className="mt-8 w-full max-w-2xl rounded-xl bg-gray-800 p-6">
+                <h2 className="mb-4 text-lg font-semibold text-blue-400">
+                    Type this passage:
+                </h2>
+
+                <p className="text-xl leading-relaxed whitespace-pre-wrap">
+                    {passage.split("").map((char, index) => {
+
+                        let color = "text-gray-500";
+
+                        if (index < typedText.length) {
+                            if (typedText[index] === char) {
+                                color = "text-green-400";
+                            } else {
+                                color = "text-red-400";
+                            }
+                        }
+
+                        return (
+                            <span key={index} className={color}>
+                                {char}
+                            </span>
+                        );
+
+                    })}
+                </p>
+            </div>
+        )}
+        {isRacing && passage && (
+            <textarea
+                ref={typingInputRef}
+                value={typedText}
+                onChange={(e) => setTypedText(e.target.value)}
+                placeholder="Start typing here..."
+                disabled={!isRacing}
+                maxLength={passage.length}
+                spellCheck={false}
+                rows={4}
+                className="mt-5 w-full max-w-2xl rounded-xl bg-gray-800 p-5 text-lg text-white outline-none focus:ring-2 focus:ring-blue-500"
+            />
         )}
         {roomCode && (
             <div className="mt-8 w-80 rounded-xl bg-gray-800 p-5">
