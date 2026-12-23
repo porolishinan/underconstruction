@@ -1,6 +1,7 @@
 const { Server } = require("socket.io");
 const express = require("express");
 const http = require("http");
+const wordBank = require("./words.json");
 
 const app = express();
 const rooms = new Map();
@@ -22,7 +23,18 @@ function generateRoomCode() {
 
     return code;
 }
+// random passage generator
+function generatePassage(wordCount = 50) {
+    const selectedWords = [];
 
+    for (let i = 0; i < wordCount; i++) {
+        const randomIndex = Math.floor(Math.random() * wordBank.length);
+
+        selectedWords.push(wordBank[randomIndex]);
+    }
+
+    return selectedWords.join(" ");
+}
 
 const server = http.createServer(app);
 
@@ -94,6 +106,24 @@ io.on("connection", (socket) => {
             });
             return;
         }
+
+        const alreadyJoined = room.players.some(
+            (player) => player.id === socket.id
+        );
+
+        if (alreadyJoined) {
+            if (typeof callback === "function") {
+                callback({
+                    success: true,
+                    roomCode: roomCode,
+                    players: room.players,
+                    hostId: room.hostId
+                });
+            }
+
+            return;
+        }
+        
         const name = typeof data.username === "string"
             ? data.username.trim()
             : "";
@@ -240,8 +270,11 @@ io.on("connection", (socket) => {
                 room.status = "racing";
                 room.startTime = Date.now();
 
+                room.passage = generatePassage(50);
+
                 io.to(roomCode).emit("race-started", {
-                    startTime: room.startTime
+                    startTime: room.startTime,
+                    passage: room.passage
                 });
             }
 
