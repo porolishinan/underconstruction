@@ -13,6 +13,7 @@ function App() {
     const [hostId, setHostId] = useState("");
     const [passage, setPassage] = useState("");
     const [typedText, setTypedText] = useState("");
+    const [raceStartTime, setRaceStartTime] = useState(null);
 
     const typingInputRef = useRef(null);
 
@@ -93,9 +94,26 @@ function App() {
 
       });
   }
+
   const currentPlayer = players.find(
       (player) => player.id === socket.id
   );
+
+  const progress = passage.length > 0
+  ? Math.floor((typedText.length / passage.length) * 100)
+  : 0;
+
+  const correctCharacters = typedText.split("").filter(
+    (char, index) => char === passage[index]
+  ).length;
+
+  const elapsedMinutes = raceStartTime
+    ? (Date.now() - raceStartTime) / 60000
+    : 0;
+
+  const wpm = elapsedMinutes > 0
+    ? Math.round((correctCharacters / 5) / elapsedMinutes)
+    : 0;
 
     useEffect(() => {
 
@@ -117,13 +135,15 @@ function App() {
         function onPlayerListUpdated(updatedPlayers) {
             setPlayers(updatedPlayers);
         }
-        function onCountdown(count) {
+        function onCountdown(count) {   
             setCountdown(count);
         }
         function onRaceStarted(data) {
             setCountdown(null);
             setIsRacing(true);
             setPassage(data.passage);
+            setRaceStartTime(null);
+            setTypedText("");
 
             console.log("Race started at:", data.startTime);
         }
@@ -155,6 +175,17 @@ function App() {
 
     }, []);
 
+    function handleTyping(e) {
+        const value = e.target.value;
+
+        if (raceStartTime === null && value.length > 0) {
+            setRaceStartTime(Date.now());
+        }
+
+        setTypedText(value);
+    }
+
+    
     useEffect(() => {
         if (isRacing && passage) {
             typingInputRef.current?.focus();
@@ -258,7 +289,7 @@ function App() {
             <textarea
                 ref={typingInputRef}
                 value={typedText}
-                onChange={(e) => setTypedText(e.target.value)}
+                onChange={handleTyping}
                 placeholder="Start typing here..."
                 disabled={!isRacing}
                 maxLength={passage.length}
@@ -266,6 +297,42 @@ function App() {
                 rows={4}
                 className="mt-5 w-full max-w-2xl rounded-xl bg-gray-800 p-5 text-lg text-white outline-none focus:ring-2 focus:ring-blue-500"
             />
+        )}
+        {isRacing && (
+            <div className="mt-4 w-full max-w-2xl">
+
+                <div className="mb-2 flex justify-between">
+                    <span>Progress</span>
+                    <span>{progress}%</span>
+                </div>
+
+                <div className="h-3 w-full rounded-full bg-gray-700">
+                    <div
+                        className="h-3 rounded-full bg-green-500 transition-all duration-150"
+                        style={{ width: `${progress}%` }}
+                    />
+                </div>
+
+            </div>
+        )}
+        {isRacing && (
+            <div className="mt-5 w-full max-w-2xl flex justify-between rounded-xl bg-gray-800 p-5">
+
+                <div className="text-center">
+                    <p className="text-sm text-gray-400">WPM</p>
+                    <p className="text-3xl font-bold text-blue-400">
+                        {wpm}
+                    </p>
+                </div>
+
+                <div className="text-center">
+                    <p className="text-sm text-gray-400">Progress</p>
+                    <p className="text-3xl font-bold text-green-400">
+                        {progress}%
+                    </p>
+                </div>
+
+            </div>
         )}
         {roomCode && (
             <div className="mt-8 w-80 rounded-xl bg-gray-800 p-5">
