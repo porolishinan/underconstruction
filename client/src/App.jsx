@@ -374,6 +374,10 @@ function App() {
         return (b.progress ?? 0) - (a.progress ?? 0);
     });
 
+    const canStartRace =
+    players.length >= 2 &&
+    players.every((player) => player.ready);
+
     return (
         <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
 
@@ -570,14 +574,28 @@ function App() {
         ) : null}
         {/* COUNTDOWN */}
         {countdown !== null && (
-            <div className="mt-10 text-center">
-                <p className="text-gray-400 text-lg">
-                    Race starting in...
-                </p>
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/90 backdrop-blur-sm">
 
-                <h1 className="mt-3 text-7xl font-bold text-yellow-400">
-                    {countdown}
-                </h1>
+                <div className="text-center">
+
+                    <p className="mb-6 text-xl font-semibold tracking-widest text-blue-400">
+                        GET READY
+                    </p>
+
+                    <h1
+                        key={countdown}
+                        className="animate-pulse text-9xl font-bold text-white"
+                        style={{ fontFamily: "'Chakra Petch', sans-serif" }}
+                    >
+                        {countdown}
+                    </h1>
+
+                    <p className="mt-6 text-lg text-gray-400">
+                        Race begins in...
+                    </p>
+
+                </div>
+
             </div>
         )}
 
@@ -776,104 +794,165 @@ function App() {
                 </div>
 
 
-                {/* RIGHT SIDE - LIVE PLAYERS */}
+                {/* RIGHT SIDE - LIVE PLAYERS / FINAL LEADERBOARD */}
                 <div className="rounded-2xl border border-gray-700 bg-gray-900 p-5">
 
-                    <div className="mb-5">
-                        <h2 className="text-xl font-bold">
-                            Players
-                        </h2>
+                    {allPlayersFinished ? (
+                        <>
+                            <div className="mb-5">
+                                <h2 className="text-xl font-bold text-green-400">
+                                    Final Leaderboard
+                                </h2>
 
-                        <p className="mt-1 text-sm text-gray-400">
-                            Live race statistics
-                        </p>
-                    </div>
+                                <p className="mt-1 text-sm text-gray-400">
+                                    Everyone has finished!
+                                </p>
+                            </div>
 
+                            {leaderboard.map((player, index) => (
+                                <div
+                                    key={player.id}
+                                    className={`mb-3 rounded-xl border p-4 ${
+                                        index === 0
+                                            ? "border-yellow-500/50 bg-yellow-500/10"
+                                            : "border-gray-700 bg-gray-800"
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between">
 
-                    {players.map((player) => (
-                        <div
-                            key={player.id}
-                            className={`mb-4 rounded-xl border p-4 ${
-                                player.id === socket.id
-                                    ? "border-blue-500 bg-blue-500/10"
-                                    : "border-gray-700 bg-gray-800"
-                            }`}
-                        >
+                                        <div className="flex items-center gap-3">
 
-                            <div className="flex items-center gap-3">
+                                            <div className={`flex h-10 w-10 items-center justify-center rounded-full font-bold ${
+                                                index === 0
+                                                    ? "bg-yellow-500 text-gray-950"
+                                                    : "bg-gray-700 text-white"
+                                            }`}>
+                                                {index + 1}
+                                            </div>
 
-                                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 font-bold">
-                                    {player.name.charAt(0).toUpperCase()}
-                                </div>
+                                            <div>
+                                                <p className="font-semibold">
+                                                    {player.name}
+                                                    {player.id === socket.id ? " (You)" : ""}
+                                                </p>
 
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <p className="font-semibold">
-                                            {player.name}
+                                                {index === 0 && (
+                                                    <p className="text-xs text-yellow-400">
+                                                        Winner
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                        </div>
+
+                                        <p className="text-lg font-bold text-green-400">
+                                            {(player.finishTime / 1000).toFixed(2)}s
                                         </p>
 
-                                        {player.id === socket.id && (
-                                            <span className="rounded bg-blue-500/20 px-2 py-0.5 text-xs text-blue-400">
-                                                You
-                                            </span>
-                                        )}
                                     </div>
-                                    {hostId === player.id && (
-                                        <p className="text-xs text-blue-400">
-                                            Host
+
+                                    <div className="mt-3 flex justify-between text-sm text-gray-400">
+                                        <span>{player.wpm ?? 0} WPM</span>
+                                        <span>{player.accuracy ?? 0}% accuracy</span>
+                                    </div>
+
+                                </div>
+                            ))}
+                        </>
+                    ) : (
+                        <>
+                            <div className="mb-5">
+                                <h2 className="text-xl font-bold">
+                                    Players
+                                </h2>
+
+                                <p className="mt-1 text-sm text-gray-400">
+                                    Live race statistics
+                                </p>
+                            </div>
+
+                            {players.map((player) => (
+                                <div
+                                    key={player.id}
+                                    className={`mb-4 rounded-xl border p-4 ${
+                                        player.id === socket.id
+                                            ? "border-blue-500 bg-blue-500/10"
+                                            : "border-gray-700 bg-gray-800"
+                                    }`}
+                                >
+
+                                    <div className="flex items-center gap-3">
+
+                                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 font-bold">
+                                            {player.name.charAt(0).toUpperCase()}
+                                        </div>
+
+                                        <div>
+                                            <p className="font-semibold">
+                                                {player.name}
+                                            </p>
+
+                                            {player.id === socket.id && (
+                                                <span className="text-xs text-blue-400">
+                                                    You
+                                                </span>
+                                            )}
+
+                                            {hostId === player.id && (
+                                                <p className="text-xs text-blue-400">
+                                                    Host
+                                                </p>
+                                            )}
+                                        </div>
+
+                                    </div>
+
+                                    <div className="mt-4 grid grid-cols-2 gap-2">
+
+                                        <div>
+                                            <p className="text-xs text-gray-400">WPM</p>
+                                            <p className="font-bold text-blue-400">
+                                                {player.wpm ?? 0}
+                                            </p>
+                                        </div>
+
+                                        <div>
+                                            <p className="text-xs text-gray-400">Accuracy</p>
+                                            <p className="font-bold text-yellow-400">
+                                                {player.accuracy ?? 0}%
+                                            </p>
+                                        </div>
+
+                                    </div>
+
+                                    <div className="mt-3">
+
+                                        <div className="mb-2 flex justify-between text-xs text-gray-400">
+                                            <span>Progress</span>
+                                            <span>{player.progress ?? 0}%</span>
+                                        </div>
+
+                                        <div className="h-2 w-full rounded-full bg-gray-700">
+                                            <div
+                                                className="h-2 rounded-full bg-green-500 transition-all duration-150"
+                                                style={{
+                                                    width: `${player.progress ?? 0}%`
+                                                }}
+                                            />
+                                        </div>
+
+                                    </div>
+
+                                    {player.finished && (
+                                        <p className="mt-3 text-sm font-semibold text-green-400">
+                                            Finished in {(player.finishTime / 1000).toFixed(2)}s
                                         </p>
                                     )}
+
                                 </div>
-
-                            </div>
-
-
-                            <div className="mt-4 grid grid-cols-2 gap-2">
-
-                                <div>
-                                    <p className="text-xs text-gray-400">WPM</p>
-                                    <p className="font-bold text-blue-400">
-                                        {player.wpm ?? 0}
-                                    </p>
-                                </div>
-
-                                <div>
-                                    <p className="text-xs text-gray-400">Accuracy</p>
-                                    <p className="font-bold text-yellow-400">
-                                        {player.accuracy ?? 0}%
-                                    </p>
-                                </div>
-
-                            </div>
-
-
-                            <div className="mt-3">
-
-                                <div className="mb-2 flex justify-between text-xs text-gray-400">
-                                    <span>Progress</span>
-                                    <span>{player.progress ?? 0}%</span>
-                                </div>
-
-                                <div className="h-2 w-full rounded-full bg-gray-700">
-                                    <div
-                                        className="h-2 rounded-full bg-green-500 transition-all duration-150"
-                                        style={{
-                                            width: `${player.progress ?? 0}%`
-                                        }}
-                                    />
-                                </div>
-
-                            </div>
-
-
-                            {player.finished && (
-                                <p className="mt-3 text-sm font-semibold text-green-400">
-                                    Finished in {(player.finishTime / 1000).toFixed(2)}s
-                                </p>
-                            )}
-
-                        </div>
-                    ))}
+                            ))}
+                        </>
+                    )}
 
                 </div>
 
@@ -965,12 +1044,20 @@ function App() {
                 {hostId === socket.id && (
                     <button
                         onClick={startRace}
-                        className="mt-3 w-full rounded-lg bg-green-600 px-5 py-3 font-semibold hover:bg-green-700"
+                        disabled={!canStartRace}
+                        className={`mt-3 w-full rounded-lg px-5 py-3 font-semibold transition ${
+                            canStartRace
+                                ? "bg-green-600 hover:bg-green-700"
+                                : "bg-gray-700 text-gray-400 cursor-not-allowed"
+                        }`}
                     >
-                        Start Race
+                        {players.length < 2
+                            ? "Waiting for Players"
+                            : !players.every((player) => player.ready)
+                                ? "Start Race"
+                                : "Start Race"}
                     </button>
                 )}
-
             </div>
         )}
         
