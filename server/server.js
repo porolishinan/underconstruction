@@ -36,6 +36,55 @@ function generatePassage(wordCount = 50) {
     return selectedWords.join(" ");
 }
 
+function leaveCurrentGameRoom(socket) {
+
+    const currentRooms = [...socket.rooms];
+
+    for (const roomCode of currentRooms) {
+
+        // Ignore the socket's private room
+        if (roomCode === socket.id) {
+            continue;
+        }
+
+        const room = rooms.get(roomCode);
+
+        if (!room) {
+            continue;
+        }
+
+        // Remove the player from the room
+        room.players = room.players.filter(
+            (player) => player.id !== socket.id
+        );
+
+        // Delete the room if nobody remains
+        if (room.players.length === 0) {
+            rooms.delete(roomCode);
+        } else {
+
+            // Transfer host ownership if necessary
+            if (room.hostId === socket.id) {
+                room.hostId = room.players[0].id;
+
+                socket.to(roomCode).emit(
+                    "host-changed",
+                    room.hostId
+                );
+            }
+
+            // Notify remaining players
+            socket.to(roomCode).emit(
+                "player-left",
+                room.players
+            );
+        }
+
+        // Actually leave the Socket.IO room
+        socket.leave(roomCode);
+    }
+}
+
 const server = http.createServer(app);
 
 const io = new Server(server, {
@@ -62,6 +111,8 @@ io.on("connection", (socket) => {
 
             return;
         }
+        leaveCurrentGameRoom(socket);
+
         const roomCode = generateRoomCode();
 
         const room = {
@@ -71,7 +122,12 @@ io.on("connection", (socket) => {
                 {
                     id: socket.id,
                     name: name,
-                    ready: false
+                    ready: false,
+                    progress: 0,
+                    wpm: 0,
+                    accuracy: 0,
+                    finished: false,
+                    finishTime: null
                 }
             ],
             status: "waiting"
@@ -123,6 +179,7 @@ io.on("connection", (socket) => {
 
             return;
         }
+        leaveCurrentGameRoom(socket);
         
         const name = typeof data.username === "string"
             ? data.username.trim()
@@ -141,7 +198,12 @@ io.on("connection", (socket) => {
         const player = {
             id: socket.id,
             name: name,
-            ready: false
+            ready: false,
+            progress: 0,
+            wpm: 0,
+            accuracy: 0,
+            finished: false,
+            finishTime: null
         };
 
         room.players.push(player);
@@ -197,6 +259,120 @@ io.on("connection", (socket) => {
             }
 
             return;
+        }
+
+    });
+
+    socket.on("progress-update", (data, callback) => {
+
+        if (
+            !data ||
+            !Number.isFinite(data.progress) ||
+            !Number.isFinite(data.wpm) ||
+            !Number.isFinite(data.accuracy) ||
+            data.progress < 0 || data.progress > 100 ||
+            data.wpm < 0 ||
+            data.accuracy < 0 || data.accuracy > 100
+        ) {
+            return;
+        }
+        let roomCode;
+
+        for (const code of socket.rooms) {
+
+            if (code !== socket.id && rooms.has(code)) {
+                roomCode = code;
+                break;
+            }
+
+        }
+
+        if (!roomCode) {
+            return;
+        }
+
+        const room = rooms.get(roomCode);
+
+        if (room.status !== "racing") {
+            return;
+        }
+
+        const player = room.players.find(
+            (player) => player.id === socket.id
+        );
+
+        if (!player) {
+            return;
+        }
+
+        player.progress = data.progress;
+        player.wpm = data.wpm;
+        player.accuracy = data.accuracy;
+
+        io.to(roomCode).emit("player-stats-updated", room.players);
+
+        if (typeof callback === "function") {
+            callback({ success: true });
+        }
+
+    });
+
+    socket.on("player-finished", (data, callback) => {
+
+        if (!data || typeof data.typedText !== "string") {
+            return;
+        }
+
+        let roomCode;
+
+        for (const code of socket.rooms) {
+            if (code !== socket.id && rooms.has(code)) {
+                roomCode = code;
+                break;
+            }
+        }
+
+        if (!roomCode) {
+            return;
+        }
+
+        const room = rooms.get(roomCode);
+
+        if (room.status !== "racing") {
+            return;
+        }
+
+        const player = room.players.find(
+            (player) => player.id === socket.id
+        );
+
+        if (!player || player.finished) {
+            return;
+        }
+
+        if (data.typedText.length !== room.passage.length) {
+            callback({
+                success: false,
+                message: "The passage is not complete."
+            });
+            return;
+        }
+
+        player.finished = true;
+
+        player.finishTime = Date.now() - room.startTime;
+
+        console.log(
+            `${player.name} finished in ${player.finishTime / 1000} seconds`
+        );
+
+        io.to(roomCode).emit("player-finished", room.players);
+
+        if (typeof callback === "function") {
+            callback({
+                success: true,
+                finishTime: player.finishTime
+            });
         }
 
     });

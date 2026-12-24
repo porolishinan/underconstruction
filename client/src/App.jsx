@@ -14,6 +14,11 @@ function App() {
     const [passage, setPassage] = useState("");
     const [typedText, setTypedText] = useState("");
     const [raceStartTime, setRaceStartTime] = useState(null);
+    const [totalAttempts, setTotalAttempts] = useState(0);
+    const [incorrectAttempts, setIncorrectAttempts] = useState(0);
+    const [hasFinished, setHasFinished] = useState(false);
+    const [finishTime, setFinishTime] = useState(null);
+    const [raceEndTime, setRaceEndTime] = useState(null);
 
     const typingInputRef = useRef(null);
 
@@ -99,6 +104,35 @@ function App() {
       (player) => player.id === socket.id
   );
 
+  function finishRace(completedText) {
+
+        if (hasFinished) {
+            return;
+        }
+
+        setHasFinished(true);
+        setRaceEndTime(Date.now());
+
+        socket.emit("player-finished", {
+            typedText: completedText
+        }, (response) => {
+
+            if (response.success) {
+                setFinishTime(response.finishTime);
+
+                console.log(
+                    "Official finish time:",
+                    response.finishTime / 1000,
+                    "seconds"
+                );
+            } else {
+                setHasFinished(false);
+                alert(response.message);
+            }
+
+        });
+    }
+
   const progress = passage.length > 0
   ? Math.floor((typedText.length / passage.length) * 100)
   : 0;
@@ -108,11 +142,17 @@ function App() {
   ).length;
 
   const elapsedMinutes = raceStartTime
-    ? (Date.now() - raceStartTime) / 60000
+    ? ((raceEndTime ?? Date.now()) - raceStartTime) / 60000
     : 0;
 
   const wpm = elapsedMinutes > 0
     ? Math.round((correctCharacters / 5) / elapsedMinutes)
+    : 0;
+
+  const accuracy = totalAttempts > 0
+    ? Math.round(
+        ((totalAttempts - incorrectAttempts) / totalAttempts) * 100
+      )
     : 0;
 
     useEffect(() => {
@@ -142,8 +182,14 @@ function App() {
             setCountdown(null);
             setIsRacing(true);
             setPassage(data.passage);
+
             setRaceStartTime(null);
             setTypedText("");
+            setTotalAttempts(0);
+            setIncorrectAttempts(0);
+            setHasFinished(false);
+            setFinishTime(null);
+            setRaceEndTime(null);
 
             console.log("Race started at:", data.startTime);
         }
@@ -152,6 +198,13 @@ function App() {
             console.log("New host:", newHostId);
         }
 
+        function onPlayerStatsUpdated(updatedPlayers) {
+            setPlayers(updatedPlayers);
+        }
+
+        function onPlayerFinished(updatedPlayers) {
+            setPlayers(updatedPlayers);
+        }
         socket.on("connect", onConnect);
         socket.on("disconnect", onDisconnect);
         socket.on("countdown", onCountdown);
@@ -159,7 +212,9 @@ function App() {
         socket.on("player-joined", onPlayerJoined);
         socket.on("player-left", onPlayerLeft);
         socket.on("player-list-updated", onPlayerListUpdated);
+        socket.on("player-stats-updated", onPlayerStatsUpdated);
         socket.on("host-changed", onHostChanged);
+        socket.on("player-finished", onPlayerFinished);
         socket.connect();
         return () => {
             socket.off("connect", onConnect);
@@ -169,7 +224,9 @@ function App() {
             socket.off("player-joined", onPlayerJoined);
             socket.off("player-left", onPlayerLeft);
             socket.off("player-list-updated", onPlayerListUpdated);
+            socket.off("player-stats-updated", onPlayerStatsUpdated);
             socket.off("host-changed", onHostChanged);
+            socket.off("player-finished", onPlayerFinished);
             socket.disconnect();
         };
 
@@ -182,7 +239,40 @@ function App() {
             setRaceStartTime(Date.now());
         }
 
+        let commonLength = 0;
+
+        while (
+            commonLength < typedText.length &&
+            commonLength < value.length &&
+            typedText[commonLength] === value[commonLength]
+        ) {
+            commonLength++;
+        }
+
+        const newlyTyped = value.slice(commonLength);
+
+        if (newlyTyped.length > 0) {
+            let newMistakes = 0;
+
+            for (let i = 0; i < newlyTyped.length; i++) {
+                const passageIndex = commonLength + i;
+
+                if (newlyTyped[i] !== passage[passageIndex]) {
+                    newMistakes++;
+                }
+            }
+
+            setTotalAttempts(prev => prev + newlyTyped.length);
+
+            if (newMistakes > 0) {
+                setIncorrectAttempts(prev => prev + newMistakes);
+            }
+        }
+
         setTypedText(value);
+        if (value.length === passage.length) {
+            finishRace(value);
+        }
     }
 
     
@@ -191,6 +281,20 @@ function App() {
             typingInputRef.current?.focus();
         }
     }, [isRacing, passage]);
+
+    useEffect(() => {
+
+        if (!isRacing || !passage || typedText.length === 0) {
+            return;
+        }
+
+        socket.emit("progress-update", {
+            progress: progress,
+            wpm: wpm,
+            accuracy: accuracy
+        });
+
+    }, [isRacing, passage, typedText, progress, wpm, accuracy]);
 
     return (
         <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
@@ -256,6 +360,41 @@ function App() {
                 </p>
             </div>
         )}
+        {hasFinished && finishTime !== null && (
+            <div className="mt-8 w-full max-w-md rounded-xl bg-gray-800 p-6 text-center">
+
+                <h2 className="text-3xl font-bold text-green-400">
+                    Race Completed!
+                </h2>
+
+                <div className="mt-6">
+                    <p className="text-gray-400">Official Finish Time</p>
+
+                    <p className="mt-2 text-4xl font-bold text-white">
+                        {(finishTime / 1000).toFixed(2)}s
+                    </p>
+                </div>
+
+                <div className="mt-6 grid grid-cols-2 gap-4">
+
+                    <div>
+                        <p className="text-gray-400">WPM</p>
+                        <p className="text-2xl font-bold text-blue-400">
+                            {wpm}
+                        </p>
+                    </div>
+
+                    <div>
+                        <p className="text-gray-400">Accuracy</p>
+                        <p className="text-2xl font-bold text-yellow-400">
+                            {accuracy}%
+                        </p>
+                    </div>
+
+                </div>
+
+            </div>
+        )}
         {isRacing && passage && (
             <div className="mt-8 w-full max-w-2xl rounded-xl bg-gray-800 p-6">
                 <h2 className="mb-4 text-lg font-semibold text-blue-400">
@@ -291,7 +430,7 @@ function App() {
                 value={typedText}
                 onChange={handleTyping}
                 placeholder="Start typing here..."
-                disabled={!isRacing}
+                disabled={!isRacing || hasFinished}
                 maxLength={passage.length}
                 spellCheck={false}
                 rows={4}
@@ -316,12 +455,19 @@ function App() {
             </div>
         )}
         {isRacing && (
-            <div className="mt-5 w-full max-w-2xl flex justify-between rounded-xl bg-gray-800 p-5">
+            <div className="mt-5 w-full max-w-2xl grid grid-cols-3 gap-4 rounded-xl bg-gray-800 p-5">
 
                 <div className="text-center">
                     <p className="text-sm text-gray-400">WPM</p>
                     <p className="text-3xl font-bold text-blue-400">
                         {wpm}
+                    </p>
+                </div>
+
+                <div className="text-center">
+                    <p className="text-sm text-gray-400">Accuracy</p>
+                    <p className="text-3xl font-bold text-yellow-400">
+                        {accuracy}%
                     </p>
                 </div>
 
@@ -341,12 +487,42 @@ function App() {
                 </h2>
 
                 {players.map((player) => (
-                    <div key={player.id} className="mb-3 flex justify-between">
-                        <span>{player.name}</span>
+                    <div key={player.id} className="mb-5">
 
-                        <span className="text-green-400">
-                            {player.ready ? "Ready" : "Not Ready"}
-                        </span>
+                        <div className="flex justify-between">
+                            <span className="font-semibold">{player.name}</span>
+
+                            {!isRacing && (
+                                <span className="text-green-400">
+                                    {player.ready ? "Ready" : "Not Ready"}
+                                </span>
+                            )}
+                        </div>
+
+                        {isRacing && (
+                            <>
+                                <div className="mt-2 flex justify-between text-sm text-gray-400">
+                                    <span>{player.wpm ?? 0} WPM</span>
+                                    <span>{player.accuracy ?? 0}% accuracy</span>
+                                    <span>{player.progress ?? 0}%</span>
+                                </div>
+
+                                <div className="mt-2 h-2 w-full rounded-full bg-gray-700">
+                                    <div
+                                        className="h-2 rounded-full bg-green-500 transition-all duration-150"
+                                        style={{
+                                            width: `${player.progress ?? 0}%`
+                                        }}
+                                    />
+                                </div>
+                                {player.finished && (
+                                    <p className="mt-2 text-sm font-semibold text-green-400">
+                                        Finished in {(player.finishTime / 1000).toFixed(2)}s
+                                    </p>
+                                )}
+                            </>
+                        )}
+
                     </div>
                 ))}
                 <button
