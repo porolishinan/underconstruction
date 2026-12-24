@@ -401,40 +401,59 @@ function App() {
                     Type this passage:
                 </h2>
 
-                <p className="text-xl leading-relaxed whitespace-pre-wrap">
+                <p
+                    className="text-xl leading-relaxed whitespace-pre-wrap cursor-text"
+                    onClick={() => typingInputRef.current?.focus()}
+                >
                     {passage.split("").map((char, index) => {
+                        const isTyped = index < typedText.length;
+                        const isCorrect = typedText[index] === char;
 
-                        let color = "text-gray-500";
+                        let charColor = "text-gray-400";
 
-                        if (index < typedText.length) {
-                            if (typedText[index] === char) {
-                                color = "text-green-400";
-                            } else {
-                                color = "text-red-400";
-                            }
+                        if (isTyped) {
+                            charColor = isCorrect ? "text-green-500" : "text-red-500";
                         }
 
                         return (
-                            <span key={index} className={color}>
-                                {char}
+                            <span
+                                key={index}
+                                className={
+                                index === typedText.length && isRacing && !hasFinished
+                                    ? "relative before:content-[''] before:absolute before:left-0 before:top-0 before:h-[1.2em] before:w-[2px] before:bg-current before:animate-pulse"
+                                    : ""
+                                }
+                            >
+                                <span className={charColor}>{char}</span>
                             </span>
                         );
-
                     })}
                 </p>
             </div>
         )}
         {isRacing && passage && (
             <textarea
-                ref={typingInputRef}
-                value={typedText}
-                onChange={handleTyping}
-                placeholder="Start typing here..."
-                disabled={!isRacing || hasFinished}
-                maxLength={passage.length}
-                spellCheck={false}
-                rows={4}
-                className="mt-5 w-full max-w-2xl rounded-xl bg-gray-800 p-5 text-lg text-white outline-none focus:ring-2 focus:ring-blue-500"
+            ref={typingInputRef}
+            value={typedText}
+            onChange={handleTyping}
+            disabled={!isRacing || hasFinished}
+            maxLength={passage.length}
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            aria-label="Typing input"
+            style={{
+                position: "fixed",
+                left: 0,
+                top: 0,
+                width: "1px",
+                height: "1px",
+                opacity: 0,
+                padding: 0,
+                border: 0,
+                overflow: "hidden",
+                pointerEvents: "none"
+            }}
             />
         )}
         {isRacing && (
