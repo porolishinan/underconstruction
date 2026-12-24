@@ -26,8 +26,23 @@ function App() {
     const [typingMode, setTypingMode] = useState("random");
     const [activeTypingMode, setActiveTypingMode] = useState("random");
     const [snippetLanguage, setSnippetLanguage] = useState(null);
+    const [copied, setCopied] = useState(false);
 
     const typingInputRef = useRef(null);
+
+    async function copyRoomCode() {
+        try {
+            await navigator.clipboard.writeText(roomCode);
+            setCopied(true);
+
+            setTimeout(() => {
+                setCopied(false);
+            }, 1500);
+
+        } catch (error) {
+            alert("Unable to copy room code. Please copy it manually.");
+        }
+    }
 
    function createRoom() {
     const name = username.trim();
@@ -345,6 +360,20 @@ function App() {
 
     }, [isRacing, passage, typedText, progress, wpm, accuracy]);
 
+    const allPlayersFinished =
+        players.length > 0 && players.every((player) => player.finished);
+
+    const leaderboard = [...players].sort((a, b) => {
+        if (a.finished && b.finished) {
+            return a.finishTime - b.finishTime;
+        }
+
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+
+        return (b.progress ?? 0) - (a.progress ?? 0);
+    });
+
     return (
         <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
 
@@ -539,8 +568,9 @@ function App() {
             </div>
 
         ) : null}
+        {/* COUNTDOWN */}
         {countdown !== null && (
-            <div className="mt-8 text-center">
+            <div className="mt-10 text-center">
                 <p className="text-gray-400 text-lg">
                     Race starting in...
                 </p>
@@ -550,232 +580,281 @@ function App() {
                 </h1>
             </div>
         )}
-        {isRacing && (
-            <div className="mt-8 text-center">
-                <h2 className="text-3xl font-bold text-green-400">
-                    Race Started!
-                </h2>
 
-                <p className="mt-2 text-gray-400">
-                    Get ready to type!
-                </p>
-            </div>
-        )}
-        {hasFinished && finishTime !== null && (
-            <div className="mt-8 w-full max-w-md rounded-xl bg-gray-800 p-6 text-center">
 
-                <h2 className="text-3xl font-bold text-green-400">
-                    Race Completed!
-                </h2>
-
-                <div className="mt-6">
-                    <p className="text-gray-400">Official Finish Time</p>
-
-                    <p className="mt-2 text-4xl font-bold text-white">
-                        {(finishTime / 1000).toFixed(2)}s
-                    </p>
-                </div>
-
-                <div className="mt-6 grid grid-cols-2 gap-4">
+        {/* RACE SCREEN */}
+        {isRacing && passage && (
+            <div className="mt-10 grid w-full max-w-7xl grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+                {/* RACE HEADER */}
+                <div className="col-span-full flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-700 bg-gray-900 p-4">
 
                     <div>
-                        <p className="text-gray-400">WPM</p>
-                        <p className="text-2xl font-bold text-blue-400">
-                            {wpm}
+                        <p className="text-xs text-gray-400">ROOM</p>
+                        <p className="font-bold tracking-widest text-blue-400">
+                            {roomCode}
                         </p>
                     </div>
 
-                    <div>
-                        <p className="text-gray-400">Accuracy</p>
-                        <p className="text-2xl font-bold text-yellow-400">
-                            {accuracy}%
+                    <div className="text-right">
+                        <p className="text-xs text-gray-400">TYPING MODE</p>
+                        <p className="font-semibold text-white">
+                            {activeTypingMode === "code"
+                                ? `Code Mode${snippetLanguage ? ` · ${snippetLanguage}` : ""}`
+                                : "Random Words"}
                         </p>
                     </div>
 
-                </div>
-
-            </div>
-        )}
-        {isRacing && passage && (
-            <div className="mt-8 w-full max-w-2xl rounded-xl bg-gray-800 p-6">
-                <h2 className="mb-4 text-lg font-semibold text-blue-400">
-                    {activeTypingMode === "code" ? "Type this code:" : "Type this passage:"}
-                </h2>
-
-                {activeTypingMode === "code" && snippetLanguage && (
-                    <p className="mb-4 text-sm text-gray-400">
-                        {snippetLanguage}
-                    </p>
-                )}
-
-                <p
-                    className={`leading-relaxed whitespace-pre-wrap cursor-text ${
-                        activeTypingMode === "code"
-                            ? "font-mono text-base text-left"
-                            : "text-xl"
-                    }`}
-                    onClick={() => typingInputRef.current?.focus()}
-                >
-                    {passage.split("").map((char, index) => {
-                        const isTyped = index < typedText.length;
-                        const isCorrect = typedText[index] === char;
-
-                        const displayedChar = !isTyped
-                            ? char
-                            : isCorrect
-                                ? char
-                                : typedText[index] === " "
-                                    ? "·"
-                                    : typedText[index];
-
-                        let charColor = "text-gray-400";
-
-                        if (isTyped) {
-                            charColor = isCorrect ? "text-green-500" : "text-red-500";
-                        }
-
-                        return (
-                            <span
-                                key={index}
-                                className={
-                                index === typedText.length && isRacing && !hasFinished
-                                    ? "relative before:content-[''] before:absolute before:left-0 before:top-0 before:h-[1.2em] before:w-[2px] before:bg-current before:animate-pulse"
-                                    : ""
-                                }
-                            >
-                                <span className={charColor}>{displayedChar}</span>
-                            </span>
-                        );
-                    })}
-                </p>
-            </div>
-        )}
-        {isRacing && passage && (
-            <textarea
-            ref={typingInputRef}
-            value={typedText}
-            onChange={handleTyping}
-            onKeyDown={handleTypingKeyDown}
-            disabled={!isRacing || hasFinished}
-            maxLength={passage.length}
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            aria-label="Typing input"
-            style={{
-                position: "fixed",
-                left: 0,
-                top: 0,
-                width: "1px",
-                height: "1px",
-                opacity: 0,
-                padding: 0,
-                border: 0,
-                overflow: "hidden",
-                pointerEvents: "none"
-            }}
-            />
-        )}
-        {isRacing && (
-            <div className="mt-4 w-full max-w-2xl">
-
-                <div className="mb-2 flex justify-between">
-                    <span>Progress</span>
-                    <span>{progress}%</span>
-                </div>
-
-                <div className="h-3 w-full rounded-full bg-gray-700">
-                    <div
-                        className="h-3 rounded-full bg-green-500 transition-all duration-150"
-                        style={{ width: `${progress}%` }}
-                    />
-                </div>
-
-            </div>
-        )}
-        {isRacing && (
-            <div className="mt-5 w-full max-w-2xl grid grid-cols-3 gap-4 rounded-xl bg-gray-800 p-5">
-
-                <div className="text-center">
-                    <p className="text-sm text-gray-400">WPM</p>
-                    <p className="text-3xl font-bold text-blue-400">
-                        {wpm}
-                    </p>
-                </div>
-
-                <div className="text-center">
-                    <p className="text-sm text-gray-400">Accuracy</p>
-                    <p className="text-3xl font-bold text-yellow-400">
-                        {accuracy}%
-                    </p>
-                </div>
-
-                <div className="text-center">
-                    <p className="text-sm text-gray-400">Progress</p>
-                    <p className="text-3xl font-bold text-green-400">
-                        {progress}%
-                    </p>
-                </div>
-
-            </div>
-        )}
-        {roomCode && (
-                <div className="mt-10 w-full max-w-lg rounded-2xl border border-gray-700 bg-gray-900 p-7 shadow-xl">
-                <div className="mb-5 text-center">
-                    <p className="text-sm text-gray-400">Room Code</p>
-
-                    <p className="mt-1 text-3xl font-bold tracking-widest text-blue-400">
-                        {roomCode}
-                    </p>
-                </div>
-                <h2 className="mb-4 text-xl font-bold">
-                    Players in Room
-                </h2>
-
-                {players.map((player) => (
-                    <div
-                        key={player.id}
-                        className="mb-3 rounded-xl border border-gray-700 bg-gray-800 p-4"
+                    <button
+                        onClick={copyRoomCode}
+                        className="rounded-lg bg-gray-700 px-4 py-2 text-sm font-semibold hover:bg-gray-600"
                     >
-                        <div className="flex items-center justify-between">
+                        {copied ? "Copied!" : "Copy Room Code"}
+                    </button>
+
+                </div>
+                {/* LEFT SIDE */}
+                <div className="min-w-0 space-y-5">
+
+                    {/* TYPING AREA */}
+                    <div className="min-h-[260px] max-h-[520px] overflow-y-auto rounded-2xl border border-gray-700 bg-gray-900 p-8">
+
+                        <div className="mb-5 flex items-center justify-between">
+                            <h2 className="text-lg font-semibold text-blue-400">
+                                {activeTypingMode === "code"
+                                    ? "Type this code:"
+                                    : "Type this passage:"}
+                            </h2>
+
+                            {activeTypingMode === "code" && snippetLanguage && (
+                                <span className="rounded-lg bg-gray-800 px-3 py-1 text-sm text-gray-400">
+                                    {snippetLanguage}
+                                </span>
+                            )}
+                        </div>
+
+                        <p
+                            className={`whitespace-pre-wrap break-words cursor-text ${
+                                activeTypingMode === "code"
+                                    ? "font-mono text-[15px] leading-7 text-left"
+                                    : "text-xl leading-9 tracking-wide"
+                            }`}
+                            onClick={() => typingInputRef.current?.focus()}
+                        >
+                            {passage.split("").map((char, index) => {
+                                const isTyped = index < typedText.length;
+                                const isCorrect = typedText[index] === char;
+
+                                const displayedChar = !isTyped
+                                    ? char
+                                    : isCorrect
+                                        ? char
+                                        : typedText[index] === " "
+                                            ? "·"
+                                            : typedText[index];
+
+                                let charColor = "text-gray-400";
+
+                                if (isTyped) {
+                                    charColor = isCorrect
+                                        ? "text-green-500"
+                                        : "text-red-500";
+                                }
+
+                                return (
+                                    <span
+                                        key={index}
+                                        className={
+                                            index === typedText.length &&
+                                            !hasFinished
+                                                ? "relative before:content-[''] before:absolute before:left-0 before:top-0 before:h-[1.2em] before:w-[2px] before:bg-current before:animate-pulse"
+                                                : ""
+                                        }
+                                    >
+                                        <span className={charColor}>
+                                            {displayedChar}
+                                        </span>
+                                    </span>
+                                );
+                            })}
+                        </p>
+
+                        {/* INVISIBLE TYPING INPUT */}
+                        <textarea
+                            ref={typingInputRef}
+                            value={typedText}
+                            onChange={handleTyping}
+                            onKeyDown={handleTypingKeyDown}
+                            disabled={hasFinished}
+                            maxLength={passage.length}
+                            spellCheck={false}
+                            autoCorrect="off"
+                            autoCapitalize="off"
+                            aria-label="Typing input"
+                            style={{
+                                position: "fixed",
+                                left: 0,
+                                top: 0,
+                                width: "1px",
+                                height: "1px",
+                                opacity: 0,
+                                padding: 0,
+                                border: 0,
+                                overflow: "hidden",
+                                pointerEvents: "none"
+                            }}
+                        />
+
+                    </div>
+
+
+                    {/* PROGRESS BAR */}
+                    <div className="rounded-2xl border border-gray-700 bg-gray-900 p-5">
+
+                        <div className="mb-3 flex justify-between">
+                            <span className="text-gray-400">Progress</span>
+                            <span className="font-semibold text-green-400">
+                                {progress}%
+                            </span>
+                        </div>
+
+                        <div className="h-3 w-full rounded-full bg-gray-700">
+                            <div
+                                className="h-3 rounded-full bg-green-500 transition-all duration-150"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
+
+                    </div>
+
+
+                    {/* PERSONAL STATISTICS */}
+                    <div className="grid grid-cols-3 gap-3">
+
+                        <div className="rounded-xl border border-gray-700 bg-gray-900 p-4 text-center">
+                            <p className="text-sm text-gray-400">WPM</p>
+                            <p className="mt-1 text-3xl font-bold text-blue-400">
+                                {wpm}
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl border border-gray-700 bg-gray-900 p-4 text-center">
+                            <p className="text-sm text-gray-400">Accuracy</p>
+                            <p className="mt-1 text-3xl font-bold text-yellow-400">
+                                {accuracy}%
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl border border-gray-700 bg-gray-900 p-4 text-center">
+                            <p className="text-sm text-gray-400">Progress</p>
+                            <p className="mt-1 text-3xl font-bold text-green-400">
+                                {progress}%
+                            </p>
+                        </div>
+
+                    </div>
+
+
+                    {/* COMPLETION RESULT */}
+                    {hasFinished && finishTime !== null && (
+                        <div className="rounded-2xl border border-green-500/30 bg-gray-900 p-6 text-center">
+
+                            <h2 className="text-3xl font-bold text-green-400">
+                                Race Completed!
+                            </h2>
+
+                            <p className="mt-5 text-gray-400">
+                                Official Finish Time
+                            </p>
+
+                            <p className="mt-2 text-4xl font-bold">
+                                {(finishTime / 1000).toFixed(2)}s
+                            </p>
+
+                        </div>
+                    )}
+
+                </div>
+
+
+                {/* RIGHT SIDE - LIVE PLAYERS */}
+                <div className="rounded-2xl border border-gray-700 bg-gray-900 p-5">
+
+                    <div className="mb-5">
+                        <h2 className="text-xl font-bold">
+                            Players
+                        </h2>
+
+                        <p className="mt-1 text-sm text-gray-400">
+                            Live race statistics
+                        </p>
+                    </div>
+
+
+                    {players.map((player) => (
+                        <div
+                            key={player.id}
+                            className={`mb-4 rounded-xl border p-4 ${
+                                player.id === socket.id
+                                    ? "border-blue-500 bg-blue-500/10"
+                                    : "border-gray-700 bg-gray-800"
+                            }`}
+                        >
 
                             <div className="flex items-center gap-3">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold">
+
+                                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 font-bold">
                                     {player.name.charAt(0).toUpperCase()}
                                 </div>
 
                                 <div>
-                                    <p className="font-semibold">{player.name}</p>
+                                    <div className="flex items-center gap-2">
+                                        <p className="font-semibold">
+                                            {player.name}
+                                        </p>
 
+                                        {player.id === socket.id && (
+                                            <span className="rounded bg-blue-500/20 px-2 py-0.5 text-xs text-blue-400">
+                                                You
+                                            </span>
+                                        )}
+                                    </div>
                                     {hostId === player.id && (
-                                        <p className="text-xs text-blue-400">Host</p>
+                                        <p className="text-xs text-blue-400">
+                                            Host
+                                        </p>
                                     )}
                                 </div>
+
                             </div>
 
-                            {!isRacing && (
-                                <span
-                                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                                        player.ready
-                                            ? "bg-green-500/20 text-green-400"
-                                            : "bg-gray-700 text-gray-400"
-                                    }`}
-                                >
-                                    {player.ready ? "Ready" : "Not Ready"}
-                                </span>
-                            )}
 
-                        </div>
+                            <div className="mt-4 grid grid-cols-2 gap-2">
 
-                        {isRacing && (
-                            <>
-                                <div className="mt-3 flex justify-between text-sm text-gray-400">
-                                    <span>{player.wpm ?? 0} WPM</span>
-                                    <span>{player.accuracy ?? 0}% accuracy</span>
+                                <div>
+                                    <p className="text-xs text-gray-400">WPM</p>
+                                    <p className="font-bold text-blue-400">
+                                        {player.wpm ?? 0}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <p className="text-xs text-gray-400">Accuracy</p>
+                                    <p className="font-bold text-yellow-400">
+                                        {player.accuracy ?? 0}%
+                                    </p>
+                                </div>
+
+                            </div>
+
+
+                            <div className="mt-3">
+
+                                <div className="mb-2 flex justify-between text-xs text-gray-400">
+                                    <span>Progress</span>
                                     <span>{player.progress ?? 0}%</span>
                                 </div>
 
-                                <div className="mt-2 h-2 w-full rounded-full bg-gray-700">
+                                <div className="h-2 w-full rounded-full bg-gray-700">
                                     <div
                                         className="h-2 rounded-full bg-green-500 transition-all duration-150"
                                         style={{
@@ -784,22 +863,106 @@ function App() {
                                     />
                                 </div>
 
-                                {player.finished && (
-                                    <p className="mt-2 text-sm font-semibold text-green-400">
-                                        Finished in {(player.finishTime / 1000).toFixed(2)}s
+                            </div>
+
+
+                            {player.finished && (
+                                <p className="mt-3 text-sm font-semibold text-green-400">
+                                    Finished in {(player.finishTime / 1000).toFixed(2)}s
+                                </p>
+                            )}
+
+                        </div>
+                    ))}
+
+                </div>
+
+            </div>
+        )}
+
+
+        {/* WAITING LOBBY */}
+        {roomCode && !isRacing && countdown === null && (
+            <div className="mt-10 w-full max-w-lg rounded-2xl border border-gray-700 bg-gray-900 p-7 shadow-xl">
+
+                <div className="mb-5 text-center">
+
+                    <p className="text-sm text-gray-400">
+                        Room Code
+                    </p>
+
+                    <p className="mt-1 text-3xl font-bold tracking-widest text-blue-400">
+                        {roomCode}
+                    </p>
+
+                    <button
+                        onClick={copyRoomCode}
+                        className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-700"
+                    >
+                        {copied ? "Copied!" : "Copy Room Code"}
+                    </button>
+
+                </div>
+
+
+                <h2 className="mb-4 text-xl font-bold">
+                    Players in Room
+                </h2>
+
+
+                {players.map((player) => (
+                    <div
+                        key={player.id}
+                        className="mb-3 rounded-xl border border-gray-700 bg-gray-800 p-4"
+                    >
+
+                        <div className="flex items-center justify-between">
+
+                            <div className="flex items-center gap-3">
+
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold">
+                                    {player.name.charAt(0).toUpperCase()}
+                                </div>
+
+                                <div>
+                                    <p className="font-semibold">
+                                        {player.name}
                                     </p>
-                                )}
-                            </>
-                        )}
+
+                                    {hostId === player.id && (
+                                        <p className="text-xs text-blue-400">
+                                            Host
+                                        </p>
+                                    )}
+                                </div>
+
+                            </div>
+
+                            <span
+                                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                    player.ready
+                                        ? "bg-green-500/20 text-green-400"
+                                        : "bg-gray-700 text-gray-400"
+                                }`}
+                            >
+                                {player.ready ? "Ready" : "Not Ready"}
+                            </span>
+
+                        </div>
+
                     </div>
                 ))}
+
+
                 <button
                     onClick={toggleReady}
                     className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-700"
                 >
                     {currentPlayer?.ready ? "Not Ready" : "Ready"}
                 </button>
-                {hostId === socket.id && countdown === null && !isRacing && (
+
+
+                {hostId === socket.id && (
                     <button
                         onClick={startRace}
                         className="mt-3 w-full rounded-lg bg-green-600 px-5 py-3 font-semibold hover:bg-green-700"
@@ -807,6 +970,7 @@ function App() {
                         Start Race
                     </button>
                 )}
+
             </div>
         )}
         
