@@ -19,26 +19,43 @@ function App() {
     const [hasFinished, setHasFinished] = useState(false);
     const [finishTime, setFinishTime] = useState(null);
     const [raceEndTime, setRaceEndTime] = useState(null);
+    const [hasEnteredNickname, setHasEnteredNickname] = useState(false);
+    const [showRoomSettings, setShowRoomSettings] = useState(false);
+    const [maxPlayers, setMaxPlayers] = useState(4);
+    const [wordCount, setWordCount] = useState(50);
+    const [typingMode, setTypingMode] = useState("random");
+    const [activeTypingMode, setActiveTypingMode] = useState("random");
+    const [snippetLanguage, setSnippetLanguage] = useState(null);
 
     const typingInputRef = useRef(null);
 
    function createRoom() {
-      const name = username.trim();
+    const name = username.trim();
 
-      if (!name) {
-          alert("Please enter a nickname!");
-          return;
-      }
+    if (!name) {
+        alert("Please enter a nickname!");
+        return;
+    }
 
-      socket.emit("create-room", { username: name }, (response) => {
-          if (response.success) {
-              setRoomCode(response.roomCode);
-              console.log("Room created:", response.roomCode);
-              setPlayers(response.players);
-              setHostId(response.hostId);
-          }
-      });
-  }
+    socket.emit("create-room", {
+        username: name,
+        maxPlayers: maxPlayers,
+        wordCount: wordCount,
+        typingMode: typingMode
+    }, (response) => {
+
+        if (response.success) {
+            setRoomCode(response.roomCode);
+            console.log("Room created:", response.roomCode);
+            setPlayers(response.players);
+            setHostId(response.hostId);
+            setShowRoomSettings(false);
+        } else {
+            alert(response.message || "Could not create room.");
+        }
+
+    });
+}
 
   function joinRoom() {
       const name = username.trim();
@@ -182,6 +199,8 @@ function App() {
             setCountdown(null);
             setIsRacing(true);
             setPassage(data.passage);
+            setActiveTypingMode(data.typingMode);
+            setSnippetLanguage(data.snippetLanguage);
 
             setRaceStartTime(null);
             setTypedText("");
@@ -275,6 +294,36 @@ function App() {
         }
     }
 
+    function handleTypingKeyDown(e) {
+        if (activeTypingMode !== "code" || e.key !== "Tab") {
+            return;
+        }
+
+        e.preventDefault();
+
+        const input = e.currentTarget;
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+
+        const newValue =
+            typedText.slice(0, start) +
+            "    " +
+            typedText.slice(end);
+
+        if (newValue.length > passage.length) {
+            return;
+        }
+
+        handleTyping({ target: { value: newValue } });
+
+        const newPosition = start + 4;
+
+        requestAnimationFrame(() => {
+            input.selectionStart = newPosition;
+            input.selectionEnd = newPosition;
+        });
+    }
+
     
     useEffect(() => {
         if (isRacing && passage) {
@@ -298,46 +347,198 @@ function App() {
 
     return (
         <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
-            <h1 className="text-4xl font-bold text-blue-400">
-                Typing Arena
-            </h1>
-            <input
-              type="text"
-              placeholder="Enter your nickname"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              maxLength={16}
-              className="mt-6 rounded-lg bg-gray-800 px-4 py-3 text-white outline-none"
-            />
-        <button
-            onClick={createRoom}
-            className="mt-6 rounded-lg bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-700"
-        >
-            Create Room
-        </button>
-        <input
-            type="text"
-            placeholder="Enter 6-character room code"
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-            maxLength={6}
-            className="mt-6 rounded-lg bg-gray-800 px-4 py-3 text-white outline-none"
-        />
-        <button
-            onClick={joinRoom}
-            className="rounded-lg bg-green-600 px-6 py-3 font-semibold hover:bg-green-700"
-        >
-            Join Room
-        </button>
-        {roomCode && (
-          <div className="mt-6 text-center">
-              <p className="text-gray-400">Your room code:</p>
 
-              <h2 className="mt-2 text-3xl font-bold tracking-widest text-green-400">
-                  {roomCode}
-              </h2>
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+
+            <svg
+                width="42"
+                height="42"
+                viewBox="0 0 40 40"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="text-blue-400"
+            >
+                <rect
+                    x="2.5"
+                    y="8"
+                    width="35"
+                    height="24"
+                    rx="5"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                />
+
+                {/* Top row */}
+                <path
+                    d="M8 14H10 M14 14H16 M20 14H22 M26 14H28 M32 14H34"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                />
+
+                {/* Middle row */}
+                <path
+                    d="M8 20H10 M14 20H16 M20 20H22 M26 20H28 M32 20H34"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                />
+
+                {/* Bottom row and spacebar */}
+                <path
+                    d="M9 26H11 M15 26H17 M23 26H31"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                />
+            </svg>
+
+            <h1
+                className="text-5xl font-bold tracking-wide text-blue-400"
+                style={{ fontFamily: "'Chakra Petch', sans-serif" }}
+            >
+                KeyRoyale
+            </h1>
+
+        </div>
+
+            {!hasEnteredNickname ? (
+            <>
+                <input
+                    type="text"
+                    placeholder="Enter your nickname"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    maxLength={16}
+                    className="mt-6 rounded-lg bg-gray-800 px-4 py-3 text-white outline-none"
+                />
+
+                <button
+                    onClick={() => {
+                        if (username.trim()) {
+                            setUsername(username.trim());
+                            setHasEnteredNickname(true);
+                        }
+                    }}
+                    disabled={!username.trim()}
+                    className="mt-6 rounded-lg bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-700 disabled:opacity-50"
+                >
+                    Continue
+                </button>
+            </>
+       ) : !roomCode ? (
+
+            <div className="mt-12 grid w-full max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
+
+                {/* LEFT PANEL - JOIN / CREATE ROOM */}
+                <div className="rounded-2xl bg-gray-800 p-8">
+
+                    <h2 className="mb-6 text-2xl font-bold">
+                        Join a Room
+                    </h2>
+
+                    <input
+                        type="text"
+                        placeholder="Enter 6-character room code"
+                        value={joinCode}
+                        onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                        maxLength={6}
+                        className="w-full rounded-lg bg-gray-700 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-green-500"
+                    />
+
+                    <button
+                        onClick={joinRoom}
+                        className="mt-4 w-full rounded-lg bg-green-600 p-3 font-semibold hover:bg-green-700"
+                    >
+                        Join Room
+                    </button>
+
+                    <div className="my-8 border-t border-gray-700"></div>
+
+                    <h2 className="mb-3 text-2xl font-bold">
+                        Create a Room
+                    </h2>
+
+                    <p className="mb-5 text-sm text-gray-400">
+                        Configure your race settings and create a room for others to join.
+                    </p>
+
+                    <button
+                        onClick={createRoom}
+                        className="w-full rounded-lg bg-blue-600 p-3 font-semibold hover:bg-blue-700"
+                    >
+                        Create Room
+                    </button>
+
+                </div>
+
+
+                {/* RIGHT PANEL - ROOM SETTINGS */}
+                <div className="rounded-2xl bg-gray-800 p-8">
+
+                    <h2 className="mb-6 text-2xl font-bold">
+                        Room Settings
+                    </h2>
+
+                    <label className="mb-2 block text-gray-300">
+                        Maximum Players
+                    </label>
+
+                    <select
+                        value={maxPlayers}
+                        onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                        className="mb-6 w-full rounded-lg bg-gray-700 p-3 text-white"
+                    >
+                        <option value={2}>2 Players</option>
+                        <option value={4}>4 Players</option>
+                        <option value={6}>6 Players</option>
+                        <option value={8}>8 Players</option>
+                    </select>
+
+
+                    <label className="mb-2 block text-gray-300">
+                        Typing Mode
+                    </label>
+
+                    <select
+                        value={typingMode}
+                        onChange={(e) => setTypingMode(e.target.value)}
+                        className="mb-6 w-full rounded-lg bg-gray-700 p-3 text-white"
+                    >
+                        <option value="random">Random Words</option>
+                        <option value="code">Code Mode</option>
+                    </select>
+
+
+                    {typingMode === "random" && (
+                        <>
+                            <label className="mb-2 block text-gray-300">
+                                Number of Words
+                            </label>
+
+                            <select
+                                value={wordCount}
+                                onChange={(e) => setWordCount(Number(e.target.value))}
+                                className="w-full rounded-lg bg-gray-700 p-3 text-white"
+                            >
+                                <option value={20}>20 Words</option>
+                                <option value={50}>50 Words</option>
+                                <option value={100}>100 Words</option>
+                            </select>
+                        </>
+                    )}
+
+                    {typingMode === "code" && (
+                        <p className="text-sm text-gray-400">
+                            A random programming snippet will be selected for your race.
+                        </p>
+                    )}
+
+                </div>
+
+            </div>
+
+        ) : null}
         {countdown !== null && (
             <div className="mt-8 text-center">
                 <p className="text-gray-400 text-lg">
@@ -398,16 +599,34 @@ function App() {
         {isRacing && passage && (
             <div className="mt-8 w-full max-w-2xl rounded-xl bg-gray-800 p-6">
                 <h2 className="mb-4 text-lg font-semibold text-blue-400">
-                    Type this passage:
+                    {activeTypingMode === "code" ? "Type this code:" : "Type this passage:"}
                 </h2>
 
+                {activeTypingMode === "code" && snippetLanguage && (
+                    <p className="mb-4 text-sm text-gray-400">
+                        {snippetLanguage}
+                    </p>
+                )}
+
                 <p
-                    className="text-xl leading-relaxed whitespace-pre-wrap cursor-text"
+                    className={`leading-relaxed whitespace-pre-wrap cursor-text ${
+                        activeTypingMode === "code"
+                            ? "font-mono text-base text-left"
+                            : "text-xl"
+                    }`}
                     onClick={() => typingInputRef.current?.focus()}
                 >
                     {passage.split("").map((char, index) => {
                         const isTyped = index < typedText.length;
                         const isCorrect = typedText[index] === char;
+
+                        const displayedChar = !isTyped
+                            ? char
+                            : isCorrect
+                                ? char
+                                : typedText[index] === " "
+                                    ? "·"
+                                    : typedText[index];
 
                         let charColor = "text-gray-400";
 
@@ -424,7 +643,7 @@ function App() {
                                     : ""
                                 }
                             >
-                                <span className={charColor}>{char}</span>
+                                <span className={charColor}>{displayedChar}</span>
                             </span>
                         );
                     })}
@@ -436,6 +655,7 @@ function App() {
             ref={typingInputRef}
             value={typedText}
             onChange={handleTyping}
+            onKeyDown={handleTypingKeyDown}
             disabled={!isRacing || hasFinished}
             maxLength={passage.length}
             spellCheck={false}
@@ -500,27 +720,56 @@ function App() {
             </div>
         )}
         {roomCode && (
-            <div className="mt-8 w-80 rounded-xl bg-gray-800 p-5">
+                <div className="mt-10 w-full max-w-lg rounded-2xl border border-gray-700 bg-gray-900 p-7 shadow-xl">
+                <div className="mb-5 text-center">
+                    <p className="text-sm text-gray-400">Room Code</p>
+
+                    <p className="mt-1 text-3xl font-bold tracking-widest text-blue-400">
+                        {roomCode}
+                    </p>
+                </div>
                 <h2 className="mb-4 text-xl font-bold">
                     Players in Room
                 </h2>
 
                 {players.map((player) => (
-                    <div key={player.id} className="mb-5">
+                    <div
+                        key={player.id}
+                        className="mb-3 rounded-xl border border-gray-700 bg-gray-800 p-4"
+                    >
+                        <div className="flex items-center justify-between">
 
-                        <div className="flex justify-between">
-                            <span className="font-semibold">{player.name}</span>
+                            <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold">
+                                    {player.name.charAt(0).toUpperCase()}
+                                </div>
+
+                                <div>
+                                    <p className="font-semibold">{player.name}</p>
+
+                                    {hostId === player.id && (
+                                        <p className="text-xs text-blue-400">Host</p>
+                                    )}
+                                </div>
+                            </div>
 
                             {!isRacing && (
-                                <span className="text-green-400">
+                                <span
+                                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                        player.ready
+                                            ? "bg-green-500/20 text-green-400"
+                                            : "bg-gray-700 text-gray-400"
+                                    }`}
+                                >
                                     {player.ready ? "Ready" : "Not Ready"}
                                 </span>
                             )}
+
                         </div>
 
                         {isRacing && (
                             <>
-                                <div className="mt-2 flex justify-between text-sm text-gray-400">
+                                <div className="mt-3 flex justify-between text-sm text-gray-400">
                                     <span>{player.wpm ?? 0} WPM</span>
                                     <span>{player.accuracy ?? 0}% accuracy</span>
                                     <span>{player.progress ?? 0}%</span>
@@ -534,6 +783,7 @@ function App() {
                                         }}
                                     />
                                 </div>
+
                                 {player.finished && (
                                     <p className="mt-2 text-sm font-semibold text-green-400">
                                         Finished in {(player.finishTime / 1000).toFixed(2)}s
@@ -541,7 +791,6 @@ function App() {
                                 )}
                             </>
                         )}
-
                     </div>
                 ))}
                 <button
@@ -560,16 +809,8 @@ function App() {
                 )}
             </div>
         )}
-            <p className="mt-6 text-lg">
-                Backend Status:{" "}
-                <span className={isConnected ? "text-green-400" : "text-red-400"}>
-                    {isConnected ? "Connected" : "Disconnected"}
-                </span>
-            </p>
-
-            <p className="mt-2 text-gray-400">
-                {isConnected ? "Ready to race!" : "Connecting to server..."}
-            </p>
+        
+            
         </div>
     );
 }

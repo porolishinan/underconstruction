@@ -2,6 +2,7 @@ const { Server } = require("socket.io");
 const express = require("express");
 const http = require("http");
 const wordBank = require("./words.json");
+const snippets = require("./snippets");
 
 const app = express();
 const rooms = new Map();
@@ -96,59 +97,99 @@ const io = new Server(server, {
 io.on("connection", (socket) => {
     console.log("A player connected:", socket.id);
     
-    socket.on("create-room", (data,callback) => {
-        const name = data && typeof data.username === "string"
-            ? data.username.trim()
-            : "";
+   socket.on("create-room", (data, callback) => {
 
-        if (!name || name.length > 16) {
-            if (typeof callback === "function") {
-                callback({
-                    success: false,
-                    message: "Please enter a valid nickname (1–16 characters)."
-                });
-            }
+    const name = data && typeof data.username === "string"
+        ? data.username.trim()
+        : "";
 
-            return;
-        }
-        leaveCurrentGameRoom(socket);
+    const maxPlayers = data?.maxPlayers;
+    const wordCount = data?.wordCount;
+    const typingMode = data?.typingMode;
 
-        const roomCode = generateRoomCode();
-
-        const room = {
-            code: roomCode,
-            hostId: socket.id,
-            players: [
-                {
-                    id: socket.id,
-                    name: name,
-                    ready: false,
-                    progress: 0,
-                    wpm: 0,
-                    accuracy: 0,
-                    finished: false,
-                    finishTime: null
-                }
-            ],
-            status: "waiting"
-        };
-
-        rooms.set(roomCode, room);
-
-        socket.join(roomCode);
-
-        console.log("Room created:", roomCode);
-
+    
+    if (!name || name.length > 16) {
         if (typeof callback === "function") {
             callback({
-                success: true,
-                roomCode: roomCode,
-                players: room.players,
-                hostId: room.hostId
+                success: false,
+                message: "Please enter a valid nickname (1–16 characters)."
             });
         }
+        return;
+    }
 
-    });
+    if (![2, 4, 6, 8].includes(maxPlayers)) {
+        callback?.({
+            success: false,
+            message: "Invalid maximum player count."
+        });
+        return;
+    }
+
+    if (!["random", "code"].includes(typingMode)) {
+        callback?.({
+            success: false,
+            message: "Invalid typing mode."
+        });
+        return;
+    }
+
+    if (typingMode === "random" && ![20, 50, 100].includes(wordCount)) {
+        callback?.({
+            success: false,
+            message: "Invalid word count."
+        });
+        return;
+    }
+
+    leaveCurrentGameRoom(socket);
+
+    const roomCode = generateRoomCode();
+
+    const room = {
+        code: roomCode,
+        hostId: socket.id,
+
+        // Store the selected room settings
+        maxPlayers: maxPlayers,
+        wordCount: wordCount,
+        typingMode: typingMode,
+
+        players: [
+            {
+                id: socket.id,
+                name: name,
+                ready: false,
+                progress: 0,
+                wpm: 0,
+                accuracy: 0,
+                finished: false,
+                finishTime: null
+            }
+        ],
+
+        status: "waiting"
+    };
+
+    rooms.set(roomCode, room);
+
+    socket.join(roomCode);
+
+    console.log("Room created:", roomCode);
+    console.log("Maximum players:", room.maxPlayers);
+    console.log("Word count:", room.wordCount);
+    console.log("Typing mode:", room.typingMode);
+
+    if (typeof callback === "function") {
+        callback({
+            success: true,
+            roomCode: roomCode,
+            players: room.players,
+            hostId: room.hostId
+        });
+    }
+
+});
     socket.on("join-room", (data, callback) => {
 
         const roomCode = data.roomCode.trim().toUpperCase();
@@ -179,6 +220,18 @@ io.on("connection", (socket) => {
 
             return;
         }
+
+        if (room.players.length >= room.maxPlayers) {
+            if (typeof callback === "function") {
+                callback({
+                    success: false,
+                    message: "This room is full!"
+                });
+            }
+
+            return;
+        }
+
         leaveCurrentGameRoom(socket);
         
         const name = typeof data.username === "string"
@@ -446,11 +499,24 @@ io.on("connection", (socket) => {
                 room.status = "racing";
                 room.startTime = Date.now();
 
-                room.passage = generatePassage(50);
+                if (room.typingMode === "code") {
+                    const randomIndex = Math.floor(Math.random() * snippets.length);
+
+                    const selectedSnippet = snippets[randomIndex];
+
+                    room.passage = selectedSnippet.code;
+                    room.snippetLanguage = selectedSnippet.language;
+
+                } else {
+                    room.passage = generatePassage(room.wordCount);
+                    room.snippetLanguage = null;
+                }
 
                 io.to(roomCode).emit("race-started", {
                     startTime: room.startTime,
-                    passage: room.passage
+                    passage: room.passage,
+                    typingMode: room.typingMode,
+                    snippetLanguage: room.snippetLanguage
                 });
             }
 
