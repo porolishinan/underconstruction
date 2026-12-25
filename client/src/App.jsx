@@ -27,8 +27,11 @@ function App() {
     const [activeTypingMode, setActiveTypingMode] = useState("random");
     const [snippetLanguage, setSnippetLanguage] = useState(null);
     const [copied, setCopied] = useState(false);
+    const [typingSoundEnabled, setTypingSoundEnabled] = useState(true);
 
     const typingInputRef = useRef(null);
+    const lastProgressUpdateRef = useRef(0);
+    const audioContextRef = useRef(null);
 
     async function copyRoomCode() {
         try {
@@ -165,6 +168,48 @@ function App() {
         });
     }
 
+    function playTypingSound() {
+        if (!typingSoundEnabled) return;
+
+        const AudioContextClass =
+            window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContextClass) return;
+
+        if (!audioContextRef.current) {
+            audioContextRef.current = new AudioContextClass();
+        }
+
+        const context = audioContextRef.current;
+
+        if (context.state === "suspended") {
+            context.resume();
+        }
+
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+
+        oscillator.type = "triangle";
+
+        oscillator.frequency.setValueAtTime(1100, context.currentTime);
+        oscillator.frequency.exponentialRampToValueAtTime(
+            450,
+            context.currentTime + 0.025
+        );
+
+        gain.gain.setValueAtTime(0.035, context.currentTime);
+        gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            context.currentTime + 0.03
+        );
+
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+
+        oscillator.start();
+        oscillator.stop(context.currentTime + 0.03);
+    }
+
   const progress = passage.length > 0
   ? Math.floor((typedText.length / passage.length) * 100)
   : 0;
@@ -210,6 +255,13 @@ function App() {
         function onCountdown(count) {   
             setCountdown(count);
         }
+        function onCountdownCancelled(data) {
+            setCountdown(null);
+
+            if (data?.message) {
+                alert(data.message);
+            }
+        }
         function onRaceStarted(data) {
             setCountdown(null);
             setIsRacing(true);
@@ -224,6 +276,7 @@ function App() {
             setHasFinished(false);
             setFinishTime(null);
             setRaceEndTime(null);
+            
 
             console.log("Race started at:", data.startTime);
         }
@@ -239,9 +292,31 @@ function App() {
         function onPlayerFinished(updatedPlayers) {
             setPlayers(updatedPlayers);
         }
+
+        function onReturnedToLobby(data) {
+            setPlayers(data.players);
+            setHostId(data.hostId);
+
+            setIsRacing(false);
+            setCountdown(null);
+
+            setPassage("");
+            setTypedText("");
+
+            setRaceStartTime(null);
+            setRaceEndTime(null);
+            setTotalAttempts(0);
+            setIncorrectAttempts(0);
+
+            setHasFinished(false);
+            setFinishTime(null);
+
+            setSnippetLanguage(null);
+        }
         socket.on("connect", onConnect);
         socket.on("disconnect", onDisconnect);
         socket.on("countdown", onCountdown);
+        socket.on("countdown-cancelled", onCountdownCancelled);
         socket.on("race-started", onRaceStarted);
         socket.on("player-joined", onPlayerJoined);
         socket.on("player-left", onPlayerLeft);
@@ -249,11 +324,13 @@ function App() {
         socket.on("player-stats-updated", onPlayerStatsUpdated);
         socket.on("host-changed", onHostChanged);
         socket.on("player-finished", onPlayerFinished);
+        socket.on("returned-to-lobby", onReturnedToLobby);
         socket.connect();
         return () => {
             socket.off("connect", onConnect);
             socket.off("disconnect", onDisconnect);
             socket.off("countdown", onCountdown);
+            socket.off("countdown-cancelled", onCountdownCancelled);
             socket.off("race-started", onRaceStarted);
             socket.off("player-joined", onPlayerJoined);
             socket.off("player-left", onPlayerLeft);
@@ -261,6 +338,7 @@ function App() {
             socket.off("player-stats-updated", onPlayerStatsUpdated);
             socket.off("host-changed", onHostChanged);
             socket.off("player-finished", onPlayerFinished);
+            socket.off("returned-to-lobby", onReturnedToLobby);
             socket.disconnect();
         };
 
@@ -310,6 +388,15 @@ function App() {
     }
 
     function handleTypingKeyDown(e) {
+
+        // Play typing sound for actual typing keys
+        if (
+            (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) ||
+            ["Backspace", "Enter", "Tab"].includes(e.key)
+        ) {
+            playTypingSound();
+        }
+
         if (activeTypingMode !== "code" || e.key !== "Tab") {
             return;
         }
@@ -352,10 +439,20 @@ function App() {
             return;
         }
 
+        const now = Date.now();
+
+        // Allow at most one update every 200 milliseconds
+        if (now - lastProgressUpdateRef.current < 200) {
+            return;
+        }
+
+        lastProgressUpdateRef.current = now;
+
         socket.emit("progress-update", {
             progress: progress,
             wpm: wpm,
-            accuracy: accuracy
+            accuracy: accuracy,
+            position: typedText.length
         });
 
     }, [isRacing, passage, typedText, progress, wpm, accuracy]);
@@ -621,7 +718,12 @@ function App() {
                                 : "Random Words"}
                         </p>
                     </div>
-
+                    <button
+                        onClick={() => setTypingSoundEnabled(prev => !prev)}
+                        className="rounded-lg bg-gray-700 px-4 py-2 text-sm font-semibold hover:bg-gray-600"
+                    >
+                        {typingSoundEnabled ? "🔊 Sound On" : "🔇 Sound Off"}
+                    </button>
                     <button
                         onClick={copyRoomCode}
                         className="rounded-lg bg-gray-700 px-4 py-2 text-sm font-semibold hover:bg-gray-600"
@@ -651,12 +753,14 @@ function App() {
                         </div>
 
                         <p
-                            className={`whitespace-pre-wrap break-words cursor-text ${
+                            className={`whitespace-pre-wrap break-words cursor-text select-none ${
                                 activeTypingMode === "code"
                                     ? "font-mono text-[15px] leading-7 text-left"
                                     : "text-xl leading-9 tracking-wide"
                             }`}
                             onClick={() => typingInputRef.current?.focus()}
+                            onCopy={(e) => e.preventDefault()}
+                            onContextMenu={(e) => e.preventDefault()}
                         >
                             {passage.split("").map((char, index) => {
                                 const isTyped = index < typedText.length;
@@ -681,16 +785,37 @@ function App() {
                                 return (
                                     <span
                                         key={index}
-                                        className={
-                                            index === typedText.length &&
-                                            !hasFinished
-                                                ? "relative before:content-[''] before:absolute before:left-0 before:top-0 before:h-[1.2em] before:w-[2px] before:bg-current before:animate-pulse"
+                                        className={`relative ${
+                                            index === typedText.length && !hasFinished
+                                                ? "before:content-[''] before:absolute before:left-0 before:top-0 before:h-[1.2em] before:w-[2px] before:bg-current before:animate-pulse"
                                                 : ""
-                                        }
+                                        }`}
                                     >
+
+                                        {/* Other players' ghost cursors */}
+                                        {players
+                                            .filter(player =>
+                                                player.id !== socket.id &&
+                                                player.position === index &&
+                                                player.position > 0 &&
+                                                !player.finished
+                                            )
+                                            .map((player, cursorIndex) => (
+                                                <span
+                                                    key={player.id}
+                                                    className="pointer-events-none absolute top-0 z-10 h-[1.2em] w-[2px]"
+                                                    style={{
+                                                        left: `${cursorIndex * 4}px`,
+                                                        backgroundColor: player.color
+                                                    }}
+                                                />
+                                            ))}
+
+                                        {/* Actual typed character */}
                                         <span className={charColor}>
                                             {displayedChar}
                                         </span>
+
                                     </span>
                                 );
                             })}
@@ -702,6 +827,7 @@ function App() {
                             value={typedText}
                             onChange={handleTyping}
                             onKeyDown={handleTypingKeyDown}
+                            onPaste={(e) => e.preventDefault()}
                             disabled={hasFinished}
                             maxLength={passage.length}
                             spellCheck={false}
@@ -858,6 +984,20 @@ function App() {
 
                                 </div>
                             ))}
+                            {hostId === socket.id && (
+                                <button
+                                    onClick={() => {
+                                        socket.emit("return-to-lobby", (response) => {
+                                            if (!response?.success) {
+                                                alert(response?.message || "Could not return to lobby.");
+                                            }
+                                        });
+                                    }}
+                                    className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-700"
+                                >
+                                    Back to Lobby
+                                </button>
+                            )}
                         </>
                     ) : (
                         <>
@@ -874,17 +1014,24 @@ function App() {
                             {players.map((player) => (
                                 <div
                                     key={player.id}
-                                    className={`mb-4 rounded-xl border p-4 ${
-                                        player.id === socket.id
-                                            ? "border-blue-500 bg-blue-500/10"
-                                            : "border-gray-700 bg-gray-800"
-                                    }`}
+                                    className="mb-4 rounded-xl border p-4"
+                                    style={{
+                                        borderColor: player.color,
+                                        backgroundColor: `${player.color}15`
+                                    }}
                                 >
 
                                     <div className="flex items-center gap-3">
 
-                                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 font-bold">
-                                            {player.name.charAt(0).toUpperCase()}
+                                        <div
+                                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-2xl"
+                                            style={{
+                                                color: player.color,
+                                                borderColor: player.color,
+                                                backgroundColor: `${player.color}20`
+                                            }}
+                                        >
+                                            {player.animal}
                                         </div>
 
                                         <div>
@@ -992,15 +1139,26 @@ function App() {
                 {players.map((player) => (
                     <div
                         key={player.id}
-                        className="mb-3 rounded-xl border border-gray-700 bg-gray-800 p-4"
+                        className="mb-3 rounded-xl border p-4"
+                        style={{
+                            borderColor: player.color,
+                            backgroundColor: `${player.color}15`
+                        }}
                     >
 
                         <div className="flex items-center justify-between">
 
                             <div className="flex items-center gap-3">
 
-                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 font-bold">
-                                    {player.name.charAt(0).toUpperCase()}
+                                <div
+                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-2xl"
+                                    style={{
+                                        color: player.color,
+                                        borderColor: player.color,
+                                        backgroundColor: `${player.color}20`
+                                    }}
+                                >
+                                    {player.animal}
                                 </div>
 
                                 <div>

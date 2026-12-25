@@ -24,6 +24,49 @@ function generateRoomCode() {
 
     return code;
 }
+
+const PLAYER_COLORS = [
+    "#F87171", // Red
+    "#FBBF24", // Yellow
+    "#34D399", // Green
+    "#38BDF8", // Blue
+    "#A78BFA", // Purple
+    "#F472B6", // Pink
+    "#FB923C", // Orange
+    "#2DD4BF"  // Teal
+];
+
+function getAvailablePlayerColor(players) {
+    const usedColors = new Set(
+        players.map(player => player.color)
+    );
+
+    return PLAYER_COLORS.find(
+        color => !usedColors.has(color)
+    ) || PLAYER_COLORS[players.length % PLAYER_COLORS.length];
+}
+
+const PLAYER_ANIMALS = [
+    "🦊",
+    "🐼",
+    "🐯",
+    "🐸",
+    "🦉",
+    "🐺",
+    "🐙",
+    "🐧"
+];
+
+function getAvailablePlayerAnimal(players) {
+    const usedAnimals = new Set(
+        players.map(player => player.animal)
+    );
+
+    return PLAYER_ANIMALS.find(
+        animal => !usedAnimals.has(animal)
+    ) || PLAYER_ANIMALS[players.length % PLAYER_ANIMALS.length];
+}   
+
 // random passage generator
 function generatePassage(wordCount = 50) {
     const selectedWords = [];
@@ -159,6 +202,8 @@ io.on("connection", (socket) => {
             {
                 id: socket.id,
                 name: name,
+                color: getAvailablePlayerColor([]),
+                animal: getAvailablePlayerAnimal([]),
                 ready: false,
                 progress: 0,
                 wpm: 0,
@@ -221,6 +266,18 @@ io.on("connection", (socket) => {
             return;
         }
 
+        // Only allow new players to join while waiting
+        if (room.status !== "waiting") {
+            if (typeof callback === "function") {
+                callback({
+                    success: false,
+                    message: "This race has already started. Join after the host returns to the lobby."
+                });
+            }
+
+            return;
+        }
+
         if (room.players.length >= room.maxPlayers) {
             if (typeof callback === "function") {
                 callback({
@@ -251,6 +308,8 @@ io.on("connection", (socket) => {
         const player = {
             id: socket.id,
             name: name,
+            color: getAvailablePlayerColor(room.players),
+            animal: getAvailablePlayerAnimal(room.players),
             ready: false,
             progress: 0,
             wpm: 0,
@@ -361,6 +420,7 @@ io.on("connection", (socket) => {
         player.progress = data.progress;
         player.wpm = data.wpm;
         player.accuracy = data.accuracy;
+        player.position = data.position ?? 0;
 
         io.to(roomCode).emit("player-stats-updated", room.players);
 
@@ -430,6 +490,62 @@ io.on("connection", (socket) => {
 
     });
 
+    socket.on("return-to-lobby", (callback) => {
+
+        let roomCode;
+
+        for (const code of socket.rooms) {
+            if (code !== socket.id && rooms.has(code)) {
+                roomCode = code;
+                break;
+            }
+        }
+
+        if (!roomCode) return;
+
+        const room = rooms.get(roomCode);
+
+        // Only the host can return everyone to the lobby
+        if (room.hostId !== socket.id) {
+            callback?.({
+                success: false,
+                message: "Only the host can return to the lobby."
+            });
+            return;
+        }
+
+        // Everyone must finish before starting another round
+        if (!room.players.every(player => player.finished)) {
+            callback?.({
+                success: false,
+                message: "Wait until everyone finishes."
+            });
+            return;
+        }
+
+        room.status = "waiting";
+        room.startTime = null;
+        room.passage = null;
+        room.snippetLanguage = null;
+
+        // Reset every player's race statistics
+        room.players.forEach(player => {
+            player.ready = false;
+            player.progress = 0;
+            player.wpm = 0;
+            player.accuracy = 0;
+            player.finished = false;
+            player.finishTime = null;
+        });
+
+        io.to(roomCode).emit("returned-to-lobby", {
+            players: room.players,
+            hostId: room.hostId
+        });
+
+        callback?.({ success: true });
+
+    });
     socket.on("start-race", (callback) => {
 
         let roomCode;
@@ -442,24 +558,33 @@ io.on("connection", (socket) => {
         }
 
         if (!roomCode) {
-            callback({
+            callback?.({
                 success: false,
                 message: "You are not in a room!"
             });
             return;
         }
+
         const room = rooms.get(roomCode);
 
         if (room.hostId !== socket.id) {
-            callback({
+            callback?.({
                 success: false,
                 message: "Only the host can start the race!"
             });
             return;
         }
 
+        if (room.status !== "waiting") {
+            callback?.({
+                success: false,
+                message: "The room is not ready to start a race!"
+            });
+            return;
+        }
+
         if (room.players.length < 2) {
-            callback({
+            callback?.({
                 success: false,
                 message: "At least 2 players are required!"
             });
@@ -471,7 +596,7 @@ io.on("connection", (socket) => {
         );
 
         if (!allReady) {
-            callback({
+            callback?.({
                 success: false,
                 message: "Not everyone is ready!"
             });
@@ -480,27 +605,67 @@ io.on("connection", (socket) => {
 
         room.status = "countdown";
 
-        callback({
+        callback?.({
             success: true,
             message: "Race is starting!"
         });
 
         let count = 3;
+
         io.to(roomCode).emit("countdown", count);
 
-        const countdownTimer = setInterval(() => {
+        // Store the timer inside the room
+        room.countdownTimer = setInterval(() => {
+
+            // Check whether this room still exists
+            if (rooms.get(roomCode) !== room || room.status !== "countdown") {
+                clearInterval(room.countdownTimer);
+                room.countdownTimer = null;
+                return;
+            }
+
+            // Check whether enough players remain
+            const stillReady = room.players.every(
+                (player) => player.ready
+            );
+
+            if (room.players.length < 2 || !stillReady) {
+
+                clearInterval(room.countdownTimer);
+                room.countdownTimer = null;
+
+                room.status = "waiting";
+
+                room.players.forEach((player) => {
+                    player.ready = false;
+                });
+
+                io.to(roomCode).emit("countdown-cancelled", {
+                    message: "Not enough ready players. Countdown cancelled."
+                });
+
+                io.to(roomCode).emit("player-list-updated", room.players);
+
+                return;
+            }
+
             count--;
 
             if (count > 0) {
                 io.to(roomCode).emit("countdown", count);
             } else {
-                clearInterval(countdownTimer);
+
+                clearInterval(room.countdownTimer);
+                room.countdownTimer = null;
 
                 room.status = "racing";
                 room.startTime = Date.now();
 
                 if (room.typingMode === "code") {
-                    const randomIndex = Math.floor(Math.random() * snippets.length);
+
+                    const randomIndex = Math.floor(
+                        Math.random() * snippets.length
+                    );
 
                     const selectedSnippet = snippets[randomIndex];
 
@@ -508,8 +673,10 @@ io.on("connection", (socket) => {
                     room.snippetLanguage = selectedSnippet.language;
 
                 } else {
+
                     room.passage = generatePassage(room.wordCount);
                     room.snippetLanguage = null;
+
                 }
 
                 io.to(roomCode).emit("race-started", {
@@ -521,6 +688,7 @@ io.on("connection", (socket) => {
             }
 
         }, 1000);
+
     });
 
     socket.on("disconnecting", () => {
@@ -565,8 +733,8 @@ app.get("/", (req, res) => {
     res.send("Typing Arena backend is running!");
 }); 
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
-server.listen(PORT, () => {
+server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on port ${PORT}`);
 });
